@@ -1,0 +1,58 @@
+name: xnu-kernel-artifact
+# Build xnu-12377 with the full linux64 machine layer and upload kernel.macho,
+# so it can be insmod-tested as an LKM on a stock Android kernel.
+on:
+  workflow_dispatch:
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: The machine
+        run: |
+          uname -srm; nproc; free -g | sed -n 2p
+      - name: Build XNU with machine layer
+        run: |
+          sudo mkdir -p /lib/firmware/xnu
+          scripts/vm-xnu-build.sh > "$RUNNER_TEMP/build.log" 2>&1 || { tail -120 "$RUNNER_TEMP/build.log"; exit 1; }
+          echo "=== applied patches ==="
+          grep -E '^applied ' "$RUNNER_TEMP/build.log" | tail -25
+          echo "=== built kernel ==="
+          ls -lh /lib/firmware/xnu/kernel.macho
+      - name: Verify linux64 symbols present
+        run: |
+          python3 - <<'PY'
+          import struct
+          p='/lib/firmware/xnu/kernel.macho'
+          d=open(p,'rb').read()
+          magic,ct,cs,ft,ncmds,szcmds,flags,res=struct.unpack('<IIIIIIII',d[:32])
+          assert magic==0xfeedfacf and ct==0x0100000c, (hex(magic),hex(ct))
+          off=32; symcmd=None
+          for _ in range(ncmds):
+              cmd,size=struct.unpack('<II',d[off:off+8])
+              if cmd==0x2: symcmd=struct.unpack('<IIII',d[off+8:off+24])
+              off+=size
+          assert symcmd, 'no LC_SYMTAB'
+          symoff,nsyms,stroff,strsize=symcmd
+          strtab=d[stroff:stroff+strsize]
+          want={b'_arm_init',b'_linux64_hook',b'_linux64_slide',b'_linux64_cpu_entry',b'_linux64_kernel_fault'}
+          found=set()
+          for i in range(nsyms):
+              strx=struct.unpack('<I',d[symoff+i*16:symoff+i*16+4])[0]
+              if strx>=len(strtab): continue
+              end=strtab.find(b'\0',strx)
+              name=strtab[strx:end if end>=0 else None]
+              if name in want: found.add(name)
+          print('required symbols found:', sorted(x.decode() for x in found))
+          missing=want-found
+          assert not missing, f'MISSING: {[m.decode() for m in missing]}'
+          print('ALL REQUIRED HOOK SYMBOLS PRESENT')
+          PY
+      - name: Upload kernel.macho
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-macho-machine-layer
+          path: /lib/firmware/xnu/kernel.macho
+          retention-days: 90
