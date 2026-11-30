@@ -55,3 +55,9 @@ jobs:
               off += size
           print(f'{len(want)} patches applied; kernel of {len(d)} bytes built and installed')
           PY
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnu-kernel
+          path: /lib/firmware/xnu/kernel.macho
+          retention-days: 7
