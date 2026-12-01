@@ -1,0 +1,15 @@
+diff --git a/osfmk/kern/task.c b/osfmk/kern/task.c
+index 205ac13..133c656 100644
+--- a/osfmk/kern/task.c
++++ b/osfmk/kern/task.c
+@@ -1165,7 +1165,9 @@ task_init(void)
+  * then we have to call it now.
+  */
+ #if CONFIG_COALITIONS
+-	assert(task_ledger_template);
++	if (task_ledger_template == NULL) {
++		init_task_ledgers();
++	}
+ #else /* CONFIG_COALITIONS */
+ 	init_task_ledgers();
+ #endif /* CONFIG_COALITIONS */
