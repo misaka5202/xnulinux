@@ -1,0 +1,40 @@
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index 5745aa9..c4137f6 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -604,7 +604,7 @@ kernel_bootstrap(void)
+ 
+ #if CONFIG_COALITIONS
+ 	kernel_bootstrap_log("coalitions_init");
+-	coalitions_init();
++	/* coalitions_init skipped for linux64 hosted mode */
+ #endif
+ 
+ 	kernel_bootstrap_log("code_signing_init");
+diff --git a/osfmk/kern/task.c b/osfmk/kern/task.c
+index 205ac13..133c656 100644
+--- a/osfmk/kern/task.c
++++ b/osfmk/kern/task.c
+@@ -1165,7 +1165,9 @@ task_init(void)
+  * then we have to call it now.
+  */
+ #if CONFIG_COALITIONS
+-	assert(task_ledger_template);
++	if (task_ledger_template == NULL) {
++		init_task_ledgers();
++	}
+ #else /* CONFIG_COALITIONS */
+ 	init_task_ledgers();
+ #endif /* CONFIG_COALITIONS */
+diff --git a/osfmk/kern/zalloc.c b/osfmk/kern/zalloc.c
+index 0d79c2d..32b93e6 100644
+--- a/osfmk/kern/zalloc.c
++++ b/osfmk/kern/zalloc.c
+@@ -9597,6 +9597,7 @@ __startup_func
+ static void
+ zone_metadata_init(void)
+ {
++	return;
+ 	vm_map_t vm_map = zone_submaps[Z_SUBMAP_IDX_VM];
+ 	vm_map_entry_t first;
+ 
