@@ -1,6 +1,7 @@
---- a/osfmk/vm/vm_pageout.c
-+++ b/osfmk/vm/vm_pageout.c
-@@ -3349,7 +3349,6 @@ vm_pageout_consider_page(
+--- a/osfmk/vm/vm_pageout.c	2026-12-01 18:33:13.613950500 +0800
++++ b/osfmk/vm/vm_pageout.c	2026-12-01 18:33:13.644428100 +0800
+@@ -3349,7 +3349,6 @@
+ 		}
  
  		assert(!m->vmp_laundry);
 -		assert(vm_page_is_canonical(m));

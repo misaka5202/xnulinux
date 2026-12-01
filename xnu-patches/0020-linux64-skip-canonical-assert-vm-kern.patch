@@ -1,8 +1,10 @@
---- a/osfmk/vm/vm_kern.c
-+++ b/osfmk/vm/vm_kern.c
-@@ -1468,7 +1468,6 @@ kernel_memory_allocate(
+--- a/osfmk/vm/vm_kern.c	2026-12-01 18:31:43.720730600 +0800
++++ b/osfmk/vm/vm_kern.c	2026-12-01 18:31:43.747958400 +0800
+@@ -1468,7 +1468,6 @@
+ 
  		assert(mem->vmp_wire_count == 0);
  		assert(mem->vmp_q_state == VM_PAGE_NOT_ON_Q);
 -		assert(vm_page_is_canonical(mem));
  
  		if (flags & KMA_COMPRESSOR) {
+ 			mem->vmp_q_state = VM_PAGE_USED_BY_COMPRESSOR;
