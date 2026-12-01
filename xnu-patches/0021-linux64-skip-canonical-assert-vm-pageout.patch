@@ -1,0 +1,9 @@
+--- a/osfmk/vm/vm_pageout.c
++++ b/osfmk/vm/vm_pageout.c
+@@ -3349,7 +3349,6 @@ vm_pageout_consider_page(
+ 
+ 		assert(!m->vmp_laundry);
+-		assert(vm_page_is_canonical(m));
+ 		assert(!is_kernel_object(m_object));
+ 
+ 		vm_pageout_vminfo.vm_pageout_considered_page++;

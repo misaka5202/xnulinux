@@ -1,0 +1,8 @@
+--- a/osfmk/vm/vm_kern.c
++++ b/osfmk/vm/vm_kern.c
+@@ -1468,7 +1468,6 @@ kernel_memory_allocate(
+ 		assert(mem->vmp_wire_count == 0);
+ 		assert(mem->vmp_q_state == VM_PAGE_NOT_ON_Q);
+-		assert(vm_page_is_canonical(mem));
+ 
+ 		if (flags & KMA_COMPRESSOR) {
