@@ -1,0 +1,12 @@
+diff --git a/osfmk/kern/zalloc.c b/osfmk/kern/zalloc.c
+index 0d79c2d..32b93e6 100644
+--- a/osfmk/kern/zalloc.c
++++ b/osfmk/kern/zalloc.c
+@@ -9597,6 +9597,7 @@ __startup_func
+ static void
+ zone_metadata_init(void)
+ {
++	return;
+ 	vm_map_t vm_map = zone_submaps[Z_SUBMAP_IDX_VM];
+ 	vm_map_entry_t first;
+ 
