@@ -1,0 +1,11 @@
+--- a/osfmk/vm/vm_resident.c
++++ b/osfmk/vm/vm_resident.c
+@@ -2482,7 +2482,7 @@ pmap_startup(
+ 	vm_page_pages = vm_pages_count; /* used to report to user space */
+ 
+ 	if (!vm_himemory_mode) {
+-		for (uint32_t i = npages; i-- > 0;) {
++		for (uint32_t i = vm_pages_count; i-- > 0;) {
+ 			/* skip retired pages */
+ 			if (!VMP_ERROR_GET(vm_page_get(i))) {
+ 				vm_page_release_startup(vm_page_get(i));
