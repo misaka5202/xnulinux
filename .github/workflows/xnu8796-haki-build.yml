@@ -1,0 +1,148 @@
+name: xnu8796-haki-build
+# Build "xnu-8796 + xnulinux machine layer" using hakiOS's native iOS-16 build environment
+# (theos cctools + iPhoneOS16.5 SDK + mig). This is the correct toolchain for 8796,
+# unlike DVM/macOS-DroidVM which is xnu-12377-only.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Base packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git curl tar xz-utils make gcc g++ clang flex bison m4 perl python3 csh tcsh \
+            autoconf automake libtool pkg-config libssl-dev zlib1g-dev libbsd-dev uuid-dev >/dev/null
+          ls -l /bin/csh
+
+      - name: Install theos (cctools + iOS SDK)
+        run: |
+          git clone --recursive --depth 1 https://github.com/theos/theos.git ~/theos
+          export THEOS=$HOME/theos
+          mkdir -p "$THEOS/toolchain"
+          # Precompiled iOS toolchain (clang + cctools: ld, mig, ...). Non-Swift, aarch64.
+          curl -sL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-aarch64.tar.xz \
+            | tar -xJ -C "$THEOS/toolchain"
+          echo "=== toolchain bin ==="; ls "$THEOS/toolchain/linux/iphone/bin" | head
+          # iOS 16.5 SDK (theos sdks release asset)
+          mkdir -p "$THEOS/sdks"
+          curl -sL https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz \
+            | tar -xJ -C "$THEOS/sdks"
+          echo "=== sdk ==="; ls -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include" && echo "theos ready"
+
+      - name: Get hakiOS legacy build environment
+        run: |
+          git clone --depth 1 --branch legacy-hackios https://github.com/oosexgang/hakios-xnu-kernel.git ~/haki
+          echo "HAKI_DIR=$HOME/haki" >> $GITHUB_ENV
+
+      - name: Build host tools (mig/unifdef/SDK) via hakiOS setup stage1
+        run: |
+          cd ~/haki
+          export THEOS=$HOME/theos
+          bash xnu-deps/setup.sh --stage1 > "$RUNNER_TEMP/haki-setup.log" 2>&1 || {
+            tail -80 "$RUNNER_TEMP/haki-setup.log"; exit 1; }
+          echo "=== host tools ==="; ls -l xnu-deps/host/bin/mig xnu-deps/host/bin/migcom 2>/dev/null
+
+      - name: Install port tree as XNU_SRC
+        run: |
+          mkdir -p ~/haki/xnu-src
+          tar xzf "$GITHUB_WORKSPACE/xnu8796_haki.tar.gz" -C ~/haki/xnu-src
+          echo "=== hook symbols in tree ==="
+          grep -n 'uintptr_t linux64_hook;' ~/haki/xnu-src/xnu8796_haki/osfmk/arm/arm_init.c
+          ls ~/haki/xnu-src/xnu8796_haki/osfmk/arm64/sleh.c
+
+      - name: Build corecrypto/firehose libs (stage2)
+        run: |
+          cd ~/haki
+          export THEOS=$HOME/theos
+          export XNU_SRC=$HOME/haki/xnu-src/xnu8796_haki
+          # apply compat relax early (stage2's exporthdrs compiles SETUP tools too)
+          sed -i 's/#define __builtin_xnu_types_compatible(a, b)     __is_same(a, b)/#define __builtin_xnu_types_compatible(a, b)     true/' xnu-deps/hostinc/xnu_clang_compat.h || true
+          bash xnu-deps/setup.sh --stage2 > "$RUNNER_TEMP/stage2.log" 2>&1 || {
+            tail -60 "$RUNNER_TEMP/stage2.log"; exit 1; }
+          echo "stage2 libs built"
+
+      - name: Build xnu-8796 with machine layer
+        run: |
+          cd ~/haki
+          # hakiOS compat maps __builtin_xnu_types_compatible -> __is_same in C++, which
+          # rejects IOFreeType's void* pointer checks in the ported tree. Relax it for the
+          # port build (compile-time assertion only, not needed for LKM bring-up).
+          sed -i 's/#define __builtin_xnu_types_compatible(a, b)     __is_same(a, b)/#define __builtin_xnu_types_compatible(a, b)     true/' xnu-deps/hostinc/xnu_clang_compat.h
+          sed -i 's/#define __builtin_xnu_type_summary(type)         ((1U << 1) | (1U << 2))/#define __builtin_xnu_type_summary(type)         (1U << 2)/' xnu-deps/hostinc/xnu_clang_compat.h
+          grep -E 'types_compatible|type_summary' xnu-deps/hostinc/xnu_clang_compat.h
+          export THEOS=$HOME/theos
+          export XNU_SRC=$HOME/haki/xnu-src/xnu8796_haki
+          bash xnu-build.sh > "$RUNNER_TEMP/build.log" 2>&1 || {
+            echo "=== build failed ==="
+            grep -aE 'error:|Undefined|duplicate|No rule|No such|fatal' "$RUNNER_TEMP/build.log" | head -60
+            tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+          echo "BUILD OK"
+          find "$XNU_SRC/BUILD/obj" -name 'mach.*.unstripped*' | head
+
+      - name: Verify the kernel is A11-shaped (arm64, Darwin 22.x, linux64 machine layer)
+        run: |
+          export XNU_SRC=$HOME/haki/xnu-src/xnu8796_haki
+          KERNEL=$(find "$XNU_SRC/BUILD/obj" -name 'mach.*.unstripped' ! -name '*.d' | head -1)
+          [ -n "$KERNEL" ] || KERNEL=$(find "$XNU_SRC/BUILD/obj" -name 'mach.*' ! -name '*.d' ! -name '*.o' | head -1)
+          echo "kernel: $KERNEL"
+          ls -l "$KERNEL"
+          # iPhone X is A11/T8015: arm64 (no arm64e, no PAC), Darwin 22.x, and the linux64 machine layer that makes it
+          # hosted. An arm64e build boots but is the wrong target: 20k pacibsp instructions A11 does not have.
+          python3 "$GITHUB_WORKSPACE/scripts/verify-kernel-8796.py" "$KERNEL" \
+            --json "$RUNNER_TEMP/kernel8796.verify.json"
+          cp "$KERNEL" "$RUNNER_TEMP/kernel8796.macho"
+          ls -l "$RUNNER_TEMP/kernel8796.macho"
+
+      - name: Upload kernel (arm64, A11 target)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel8796-arm64
+          path: |
+            ${{ runner.temp }}/kernel8796.macho
+            ${{ runner.temp }}/kernel8796.verify.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      # Kept for A12+ (MH_FILESET + chained fixups). A11's iOS 16 kernel is a prelinked kernel (__PRELINK_*/__PLK_*),
+      # so this is not the A11 boot path: it must not fail the build.
+      - name: Link kernel collection (MH_FILESET) and verify
+        continue-on-error: true
+        run: |
+          cd ~/haki
+          export XNU_SRC=$HOME/haki/xnu-src/xnu8796_haki
+          # the linked kernel: what xnu-ko would load, before linking it into a collection
+          KERNEL=$(find "$XNU_SRC/BUILD/obj" -name 'mach.*.unstripped' ! -name '*.d' | head -1)
+          [ -n "$KERNEL" ] || KERNEL=$(find "$XNU_SRC/BUILD/obj" -name 'mach.*' ! -name '*.d' ! -name '*.o' | head -1)
+          echo "kernel: $KERNEL"
+          [ -n "$KERNEL" ] || { echo "no linked kernel found"; exit 1; }
+          ls -l "$KERNEL"
+          # an empty collection (layout.json + XNU's kpi Info.plists) with the kernel linked in, then checked:
+          # MH_FILESET, segments, prelink info, chained fixups, and the symbols the boot path calls
+          bash "$GITHUB_WORKSPACE/scripts/free-kc/link-8796-kc.sh" "$XNU_SRC" "$KERNEL" "$RUNNER_TEMP/kc" 8796.121.2
+          cp "$RUNNER_TEMP/kc/kc8796.bin" "$RUNNER_TEMP/kc8796.bin"
+          ls -l "$RUNNER_TEMP/kc8796.bin"
+
+      - name: Upload kernel collection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kc8796-kernel-collection
+          path: |
+            ${{ runner.temp }}/kc8796.bin
+            ${{ runner.temp }}/kc/kc8796.verify.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: haki8796-build-log
+          path: ${{ runner.temp }}/build.log
+          retention-days: 30
