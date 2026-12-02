@@ -16,27 +16,50 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq git curl tar xz-utils make gcc g++ clang flex bison m4 perl python3 csh tcsh \
-            autoconf automake libtool pkg-config libssl-dev zlib1g-dev libbsd-dev uuid-dev >/dev/null
+            autoconf automake libtool pkg-config libssl-dev zlib1g-dev libbsd-dev uuid-dev ccache >/dev/null
           ls -l /bin/csh
+
+      # The XNU compile is ~3.5 min of the ~5 min job. ccache keys on the compiler, flags and headers,
+      # so an unchanged tree (or one touching a couple of files) only recompiles what changed. The key is
+      # the tarball hash: a new tree starts a new cache, restore-keys carries the previous one over.
+      - name: ccache for the XNU compile
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-xnu8796-${{ hashFiles('xnu8796_haki.tar.gz') }}
+          restore-keys: |
+            ccache-xnu8796-
+
+      - name: Cache theos and the hakiOS clone
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/theos
+            ~/haki
+          key: haki-toolchain-v1
+          restore-keys: |
+            haki-toolchain-v1-
 
       - name: Install theos (cctools + iOS SDK)
         run: |
-          git clone --recursive --depth 1 https://github.com/theos/theos.git ~/theos
+          [ -d ~/theos/.git ] || git clone --recursive --depth 1 https://github.com/theos/theos.git ~/theos
           export THEOS=$HOME/theos
           mkdir -p "$THEOS/toolchain"
           # Precompiled iOS toolchain (clang + cctools: ld, mig, ...). Non-Swift, aarch64.
+          [ -x "$THEOS/toolchain/linux/iphone/bin/clang" ] || \
           curl -sL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-aarch64.tar.xz \
             | tar -xJ -C "$THEOS/toolchain"
           echo "=== toolchain bin ==="; ls "$THEOS/toolchain/linux/iphone/bin" | head
           # iOS 16.5 SDK (theos sdks release asset)
           mkdir -p "$THEOS/sdks"
+          [ -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include" ] || \
           curl -sL https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz \
             | tar -xJ -C "$THEOS/sdks"
           echo "=== sdk ==="; ls -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include" && echo "theos ready"
 
       - name: Get hakiOS legacy build environment
         run: |
-          git clone --depth 1 --branch legacy-hackios https://github.com/oosexgang/hakios-xnu-kernel.git ~/haki
+          [ -d ~/haki/.git ] || git clone --depth 1 --branch legacy-hackios https://github.com/oosexgang/hakios-xnu-kernel.git ~/haki
           echo "HAKI_DIR=$HOME/haki" >> $GITHUB_ENV
 
       - name: Build host tools (mig/unifdef/SDK) via hakiOS setup stage1
@@ -77,6 +100,26 @@ jobs:
           grep -E 'types_compatible|type_summary' xnu-deps/hostinc/xnu_clang_compat.h
           export THEOS=$HOME/theos
           export XNU_SRC=$HOME/haki/xnu-src/xnu8796_haki
+          # ccache: xnu-build.sh passes CC=xnu-clang, so a PATH wrapper is enough -- as long as it is
+          # created after xnu-env.sh has put the real wrappers on PATH.
+          export CCACHE_DIR=$HOME/.ccache CCACHE_BASEDIR=$HOME/haki CCACHE_NOHASHDIR=1 CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=3G
+          export CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
+          mkdir -p "$RUNNER_TEMP/ccwrap"
+          set +e
+          source "$HOME/haki/xnu-env.sh"
+          for c in xnu-clang xnu-clang++; do
+            real=$(command -v $c)
+            if [ -n "$real" ]; then
+              printf '#!/bin/sh\nexec ccache %s "$@"\n' "$real" > "$RUNNER_TEMP/ccwrap/$c"
+              chmod +x "$RUNNER_TEMP/ccwrap/$c"
+              echo "ccache wrapper: $c -> $real"
+            else
+              echo "no $c on PATH"
+            fi
+          done
+          set -e
+          export PATH="$RUNNER_TEMP/ccwrap:$PATH"
+          ccache -z >/dev/null 2>&1 || true
           # BUILD_DSYM=0: the runner has no dsymutil, and the dSYM target is only mkdir+touch without it.
           # (makedefs/MakeInc.kernel:131 runs `dsymutil` through bash and fails with 127 otherwise.)
           BUILD_DSYM=0 bash xnu-build.sh > "$RUNNER_TEMP/build.log" 2>&1 || {
@@ -84,6 +127,7 @@ jobs:
             grep -aE 'error:|Undefined|duplicate|No rule|No such|fatal' "$RUNNER_TEMP/build.log" | head -60
             tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
           echo "BUILD OK"
+          ccache -s 2>/dev/null | head -20 || true
           find "$XNU_SRC/BUILD/obj" -name 'mach.*.unstripped*' | head
 
       - name: Verify the kernel is A11-shaped (arm64, Darwin 22.x, linux64 machine layer)
