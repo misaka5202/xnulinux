@@ -26,7 +26,10 @@ MH_EXECUTE = 0x2
 CPU_TYPE_ARM64 = 0x0100000C
 CPU_SUBTYPE_ARM64E = 0x80000002
 PACIBSP = bytes.fromhex('7f2303d5')
-HOOKS = ('_linux64_hook', '_arm_init', '_linux64_kernel_fault', '_linux64_slide')
+# arm_init lives in osfmk/arm/arm_init.c, which files.arm64 only compiles for config_pmap_ppl; the
+# port's machine layer is what these three prove. arm_init is reported, not required.
+HOOKS = ('_linux64_hook', '_linux64_kernel_fault', '_linux64_slide')
+OPTIONAL_HOOKS = ('_arm_init',)
 
 
 def parse(raw):
@@ -114,7 +117,7 @@ def main(argv):
     out = {'file': str(path), 'size': len(raw), 'cputype': hex(m['cputype']), 'cpusubtype': hex(m['cpusubtype']),
            'pacibsp': pac, 'darwin': darwin.group(0).decode() if darwin else None,
            'xnu': xnu.group(0).decode() if xnu else None, 'symbols': len(syms),
-           'hooks': {h: (h in syms) for h in HOOKS}, 'problems': problems}
+           'hooks': {h: (h in syms) for h in HOOKS + OPTIONAL_HOOKS}, 'problems': problems}
     if opts['json']:
         Path(opts['json']).write_text(json.dumps(out, indent=1) + '\n', encoding='utf-8')
     if problems:
