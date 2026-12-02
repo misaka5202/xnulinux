@@ -26,10 +26,10 @@ MH_EXECUTE = 0x2
 CPU_TYPE_ARM64 = 0x0100000C
 CPU_SUBTYPE_ARM64E = 0x80000002
 PACIBSP = bytes.fromhex('7f2303d5')
-# arm_init lives in osfmk/arm/arm_init.c, which files.arm64 only compiles for config_pmap_ppl; the
-# port's machine layer is what these three prove. arm_init is reported, not required.
-HOOKS = ('_linux64_hook', '_linux64_kernel_fault', '_linux64_slide')
-OPTIONAL_HOOKS = ('_arm_init',)
+# The machine layer: the hook variable, the fault path, the slide holder, and arm_init itself
+# (private-extern symbol from osfmk/arm/arm_init.c).
+HOOKS = ('_linux64_hook', '_linux64_kernel_fault', '_linux64_slide', '_arm_init')
+OPTIONAL_HOOKS = ()
 
 
 def parse(raw):
@@ -57,7 +57,9 @@ def names(raw, symtab):
         if p + 16 > len(raw):
             break
         strx, ntype = struct.unpack_from('<IB', raw, p)
-        if (ntype & 0xE0) or not (ntype & 0x01):
+        # N_SECT (0x0e) counts even when the symbol is private extern (N_PEXT) rather than N_EXT:
+        # arm_init is emitted that way, and it is still a symbol in the kernel.
+        if (ntype & 0xE0) or not (ntype & 0x0f):
             continue
         e = raw.find(b'\0', stroff + strx, stroff + strsize)
         out.add(raw[stroff + strx:e if e >= 0 else stroff + strsize].decode('utf-8', 'replace'))
