@@ -110,7 +110,9 @@ jobs:
           for c in xnu-clang xnu-clang++; do
             real=$(command -v $c)
             if [ -n "$real" ]; then
-              printf '#!/bin/sh\nexec ccache %s "$@"\n' "$real" > "$RUNNER_TEMP/ccwrap/$c"
+              # xnu-clang is a shell script that execs /usr/bin/clang, so ccache must wrap the
+              # compiler and not the script: substitute it into the wrapper.
+              sed 's|^exec /usr/bin/|exec ccache /usr/bin/|' "$real" > "$RUNNER_TEMP/ccwrap/$c"
               chmod +x "$RUNNER_TEMP/ccwrap/$c"
               echo "ccache wrapper: $c -> $real"
             else
