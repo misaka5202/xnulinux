@@ -77,7 +77,9 @@ jobs:
           grep -E 'types_compatible|type_summary' xnu-deps/hostinc/xnu_clang_compat.h
           export THEOS=$HOME/theos
           export XNU_SRC=$HOME/haki/xnu-src/xnu8796_haki
-          bash xnu-build.sh > "$RUNNER_TEMP/build.log" 2>&1 || {
+          # BUILD_DSYM=0: the runner has no dsymutil, and the dSYM target is only mkdir+touch without it.
+          # (makedefs/MakeInc.kernel:131 runs `dsymutil` through bash and fails with 127 otherwise.)
+          BUILD_DSYM=0 bash xnu-build.sh > "$RUNNER_TEMP/build.log" 2>&1 || {
             echo "=== build failed ==="
             grep -aE 'error:|Undefined|duplicate|No rule|No such|fatal' "$RUNNER_TEMP/build.log" | head -60
             tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
