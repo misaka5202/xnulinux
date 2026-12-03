@@ -76,7 +76,7 @@ def main(argv=None):
     # the final section.
     tva, tvs, tfo, tfs = segments['__TEXT']
     sizeofcmds = struct.unpack_from('<I', raw, 20)[0]
-    header_end = tva + max(sizeofcmds, 0x4000)
+    header_end = tva + sizeofcmds
     items = sorted(text_sections)
     holes = []
     prev_end = tva
@@ -87,12 +87,20 @@ def main(argv=None):
     if tva + tvs - prev_end >= 4:
         holes.append(prev_end)
     usable = [h for h in holes if h >= header_end]
-    if not usable:
-        sys.exit('%s: no 4 byte hole in __TEXT outside the header' % args.image)
-    hole = usable[-1]
-
-    target_va = hole
-    target_off = tfo + (hole - tva)
+    if usable:
+        hole = usable[-1]
+        target_va = hole
+        target_off = tfo + (hole - tva)
+    else:
+        # __TEXT can be tiled edge to edge by its sections. The loader only reads the section's
+        # addr/size (macho.c macho_rebase()), so park the one word in the last 32 bytes of
+        # __LINKEDIT's file image, which is padding in a static kernel.
+        if '__LINKEDIT' not in segments:
+            sys.exit('%s: no 4 byte hole in __TEXT and no __LINKEDIT' % args.image)
+        lva, lvs, lfo, lfs = segments['__LINKEDIT']
+        target_off = (lfo + lfs - 32) & ~0x3
+        target_va = lva + (target_off - lfo)
+        print('%s: no gap in __TEXT; placing the word in __LINKEDIT at %#x' % (args.image, target_off))
     struct.pack_into('<I', raw, target_off, 0xffffffff)
     struct.pack_into('<QQ', raw, section + 32, target_va, 4)
     struct.pack_into('<I', raw, section + 48, target_off)
