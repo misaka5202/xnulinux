@@ -26,7 +26,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-xnu8796-${{ hashFiles('xnu8796_haki.tar.gz') }}
+          # Keyed per run, restored from the newest previous run: hashing the tarball meant every
+          # source edit started a new key, so ccache only ever hit partially.
+          key: ccache-xnu8796-${{ github.run_id }}
           restore-keys: |
             ccache-xnu8796-
 
