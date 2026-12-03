@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """Give a static kernel a non-empty __TEXT,__thread_starts that still says "no fixups".
 
 xnu-ko refuses to load an image whose __thread_starts section is shorter than 4
