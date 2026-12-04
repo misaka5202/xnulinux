@@ -4,6 +4,9 @@ name: xnu8796-haki-build
 # unlike DVM/macOS-DroidVM which is xnu-12377-only.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - a11-prep
 
 jobs:
   build:
