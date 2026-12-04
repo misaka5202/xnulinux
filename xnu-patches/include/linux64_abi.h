@@ -36,6 +36,7 @@ enum linux64_call {
 	LINUX64_CALL_AS_MAP         = 222,	/* EL0 host: map pages in user address space */
 	LINUX64_CALL_AS_UNMAP       = 223,	/* EL0 host: unmap pages in user address space */
 	LINUX64_CALL_AS_FLUSH       = 224,	/* EL0 host: flush user address space TLB */
+	LINUX64_CALL_AS_COPY        = 225,	/* EL0 host: a1 = struct linux64_as_copy_req: copy between a kernel buffer and a user AS */
 	/* 225 retired (former LINUX64_CALL_UTCB_RUN before ABI v4 handshake) */
 	LINUX64_CALL_UTCB_FPU_SYNC  = 226,	/* EL0 host: flush/invalidate user FPU state */
 	LINUX64_CALL_UTCB_RESUME    = 227,	/* EL0 host: resume user context with unchanged GP regs after PF */
@@ -66,6 +67,16 @@ enum linux64_call {
 	LINUX64_CALL_KPRINTF        = 998,	/* a1 = a NUL-terminated line of kprintf/printf output */
 	LINUX64_CALL_PANIC          = 999,	/* a1 = the panic message, a2 = the caller; the run ends */
 	LINUX64_CALL_USER_ENTER     = 9100,	/* a1 = user pc: the first entry into user space */
+};
+
+/* A copy between a kernel buffer and one user address space (LINUX64_CALL_AS_COPY). */
+struct linux64_as_copy_req {
+	void *as_handle;
+	unsigned long long uva;
+	void *kbuf;
+	unsigned long long size;
+	unsigned long long to_user;
+	long long result;		/* 0 on success, a negative Linux errno */
 };
 
 /* Page mapping protection bits (match FKI_PROT_*). */
