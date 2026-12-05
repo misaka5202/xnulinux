@@ -90,8 +90,10 @@ def main(argv=None):
     usable = [h for h in holes if h >= header_end]
     if usable:
         hole = usable[-1]
-        target_va = hole
-        target_off = tfo + (hole - tva)
+        target_va = (hole + 3) & ~0x3   # the loader keys off the section addr: keep it word aligned
+        if target_va + 4 > tva + tvs:
+            target_va = hole
+        target_off = tfo + (target_va - tva)
     else:
         # __TEXT can be tiled edge to edge by its sections. The loader only reads the section's
         # addr/size (macho.c macho_rebase()), so park the one word in the last 32 bytes of
@@ -99,7 +101,12 @@ def main(argv=None):
         if '__LINKEDIT' not in segments:
             sys.exit('%s: no 4 byte hole in __TEXT and no __LINKEDIT' % args.image)
         lva, lvs, lfo, lfs = segments['__LINKEDIT']
+        # The VA has to be word aligned too: the loader keys off the section addr, and
+        # __LINKEDIT's vmaddr is not necessarily congruent to its file offset.
         target_off = (lfo + lfs - 32) & ~0x3
+        target_off -= ((lva - lfo) & 0x3)
+        if target_off < lfo:
+            target_off += 4
         target_va = lva + (target_off - lfo)
         print('%s: no gap in __TEXT; placing the word in __LINKEDIT at %#x' % (args.image, target_off))
     struct.pack_into('<I', raw, target_off, 0xffffffff)
